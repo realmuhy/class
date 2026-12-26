@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#141a24">
+  <title>Class Hub</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f2c14e'/><path d='M8 9h16M8 16h16M8 23h10' stroke='%23141a24' stroke-width='3' stroke-linecap='round'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <h1 id="className">Class Hub</h1>
+      <input id="search" type="search" dir="auto" placeholder="Search subjects, lectures, topics… ابحث" aria-label="Search" autocomplete="off">
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" data-tab="slides"><span>Slides &amp; PDFs</span><span lang="ar">ملازم</span><b></b></button>
+      <button role="tab" data-tab="notes"><span>Notes</span><span lang="ar">ملاحظات</span><b></b></button>
+      <button role="tab" data-tab="exams"><span>Exams</span><span lang="ar">الامتحانات</span><b></b></button>
+      <button role="tab" data-tab="admin"><span>Admin</span><span lang="ar">الإدارة</span><b></b></button>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <p id="banner" class="banner" role="status" hidden></p>
+    <section id="view" role="tabpanel" aria-live="off"></section>
+    <section id="admin" role="tabpanel" hidden></section>
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript><p class="wrap">Please enable JavaScript to use this site.</p></noscript>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

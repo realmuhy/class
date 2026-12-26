@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Replace with your admin email (lowercase). Must match firebase-config.js.
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'you@example.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    match /slides/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /notes/{id}  { allow read: if true; allow write: if isAdmin(); }
+    match /exams/{id}  { allow read: if true; allow write: if isAdmin(); }
+
+    // Anything not listed above is denied.
+  }
+}
