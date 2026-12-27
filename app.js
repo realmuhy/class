@@ -1,8 +1,8 @@
 import { firebaseConfig, ADMIN_EMAIL, CLASS_NAME } from "./firebase-config.js";
 
 const SDK = "https://www.gstatic.com/firebasejs/13.5.1";
-const SECTIONS = ["slides", "notes", "exams"];
-const LABELS = { slides: "Slides & PDFs", notes: "Notes", exams: "Exams" };
+const SECTIONS = ["slides", "schedule", "notes", "exams"];
+const LABELS = { slides: "Slides & PDFs", schedule: "Schedule", notes: "Notes", exams: "Exams" };
 const NOTE_KINDS = { lecture: "Lecture note", formula: "Formula", summary: "Summary" };
 
 // The boxes inside the ملازم tab, in order. "name" is what gets saved in Firestore.
@@ -17,6 +17,14 @@ const SUBJECTS = [
 ];
 const subjectInfo = (name) => SUBJECTS.find((s) => s.name === name);
 
+const GROUPS = { A1: "A1", A2: "A2" };
+// 0 = Sunday, the same numbering JavaScript dates use.
+const DAYS = ["Sunday - الأحد", "Monday - الاثنين", "Tuesday - الثلاثاء", "Wednesday - الأربعاء", "Thursday - الخميس", "Friday - الجمعة", "Saturday - السبت"];
+// "13:30" -> "1:30"
+const clock = (t = "") => { const [h, m] = t.split(":"); return `${Number(h) % 12 || 12}:${m}`; };
+const span = (i) => `${clock(i.start)} - ${clock(i.end)}`;
+const lectureOrder = (a, b) => String(a.group).localeCompare(b.group) || a.day - b.day || String(a.start).localeCompare(b.start);
+
 // Admin form fields: [key, label, type, required, options]
 const FIELDS = {
   slides: [
@@ -24,6 +32,15 @@ const FIELDS = {
     ["title", "Title", "text", true],
     ["tag", "Week / lecture tag (e.g. Week 3)", "text", false],
     ["url", "Link to the PDF or slides", "text", true],
+  ],
+  schedule: [
+    ["group", "Group", "select", true, GROUPS],
+    ["day", "Day (اليوم)", "select", true, Object.fromEntries(DAYS.map((d, i) => [i, d]))],
+    ["subject", "Lecture (المحاضرة)", "text", true],
+    ["start", "Starts at", "time", true],
+    ["end", "Ends at", "time", true],
+    ["room", "Room / hall (القاعة)", "text", false],
+    ["title", "Extra info (teacher, lab…)", "text", false],
   ],
   notes: [
     ["subject", "Subject (المادة)", "text", true],
@@ -41,14 +58,17 @@ const FIELDS = {
   ],
 };
 
-const data = { slides: [], notes: [], exams: [] };
+const data = { slides: [], schedule: [], notes: [], exams: [] };
 const loaded = new Set();
 let tab = "slides", query = "";
 let folder = null;        // id of the open ملازم box, or null for the grid
+let group = "A1";         // schedule group being shown; remembered on this device
+try { if (localStorage.getItem("group") === "A2") group = "A2"; } catch {}
 let fb = null;            // Firebase functions and handles, once connected
 let user = null;
 let adminSection = "slides", editingId = null;
 let lastBox = SUBJECTS[0].name; // so adding several files to one box is quick
+let lastSlot = { group: "A1", day: "0" }; // same idea for the schedule
 
 const configured = !/PASTE_/.test(firebaseConfig.apiKey + firebaseConfig.projectId);
 const $ = (s) => document.querySelector(s);
@@ -80,7 +100,8 @@ const toDate = (v) => (v?.toDate ? v.toDate() : new Date(v));
 function matches(section, item) {
   if (!query) return true;
   const kind = section === "notes" ? NOTE_KINDS[item.kind] : "";
-  const text = normalize([item.subject, subjectInfo(item.subject)?.ar, item.title, item.tag, item.body, item.room, item.topics, kind].join(" "));
+  const text = normalize([item.subject, subjectInfo(item.subject)?.ar, item.title, item.tag, item.body, item.room, item.topics, kind,
+    section === "schedule" ? `${item.group} ${DAYS[item.day]} ${subjectInfo(item.subject)?.ar || ""}` : ""].join(" "));
   return normalize(query).split(/\s+/).every((word) => text.includes(word));
 }
 
@@ -162,6 +183,25 @@ const RENDER = {
         el("p", { className: n.kind === "formula" ? "body formula" : "body", dir: n.kind === "formula" ? "ltr" : "auto" }, n.body)))),
   ]),
 
+  schedule: (items) => {
+    const today = new Date().getDay();
+    const shown = query ? ["A1", "A2"] : [group];
+    return shown.flatMap((g) => DAYS.flatMap((dayName, day) => {
+      const list = items.filter((i) => i.group === g && Number(i.day) === day).sort(lectureOrder);
+      if (!list.length) return [];
+      return [
+        el("h2", {}, query ? `${g}: ${dayName}` : dayName, day === today && el("span", { className: "tag" }, "Today")),
+        el("ul", { className: "list" }, list.map((l) => el("li", { className: "lecture" },
+          el("div", { className: "time", dir: "ltr" }, span(l)),
+          el("div", { className: "info" },
+            el("h3", { dir: "auto" }, l.subject),
+            subjectInfo(l.subject) && el("div", { className: "meta" }, el("bdi", {}, subjectInfo(l.subject).ar)),
+            (l.room || l.title) && el("div", { className: "meta" },
+              l.room && el("bdi", {}, `Room: ${l.room}`), l.room && l.title ? ", " : "", l.title && el("bdi", {}, l.title)))))),
+      ];
+    }));
+  },
+
   exams: (items) => {
     const now = Date.now();
     const DONE_AFTER = 3 * 3600e3; // an exam counts as finished 3 hours after it starts
@@ -211,6 +251,14 @@ function renderSlides() {
   ];
 }
 
+// Schedule tab: A1 / A2 switch above the week.
+function renderSchedule() {
+  const picker = el("div", { className: "seg groups" }, Object.keys(GROUPS).map((g) =>
+    el("a", { className: "btn", href: `#schedule/${g.toLowerCase()}`, "aria-current": g === group ? "true" : "false" }, `Group ${g}`)));
+  const week = loaded.has("schedule") ? RENDER.schedule(data.schedule) : [];
+  return [picker, ...(week.length ? week : [el("p", { className: "empty" }, loaded.has("schedule") ? `No lectures added for ${group} yet.` : "Loading…")])];
+}
+
 function tick() {
   let expired = false;
   document.querySelectorAll(".count[data-until]").forEach((box) => {
@@ -241,6 +289,7 @@ function render() {
   if (tab === "admin") return renderAdminList();
 
   if (tab === "slides" && !query) return view.replaceChildren(...renderSlides());
+  if (tab === "schedule" && !query) return view.replaceChildren(...renderSchedule());
   const items = data[tab].filter((i) => matches(tab, i));
   if (!loaded.has(tab)) view.replaceChildren(el("p", { className: "empty" }, "Loading…"));
   else if (!items.length) {
@@ -342,12 +391,13 @@ function itemForm() {
     input.required = required;
     if (key === "subject") input.setAttribute("list", "subjects");
     if (section === "slides" && key === "subject") input.value = lastBox;
+    if (section === "schedule" && key in lastSlot) input.value = lastSlot[key];
     if (item[key] != null) input.value = key === "date" ? toLocalInput(toDate(item[key])) : item[key];
     inputs[key] = input;
     return el("label", {}, label, input);
   });
 
-  const subjects = [...new Set(SECTIONS.flatMap((s) => data[s].map((i) => i.subject)))];
+  const subjects = [...new Set([...SUBJECTS.map((s) => s.name), ...SECTIONS.flatMap((s) => data[s].map((i) => i.subject))])];
   const save = el("button", { className: "btn primary" }, id ? "Save changes" : "Add item");
 
   const submit = async (ev) => {
@@ -357,6 +407,7 @@ function itemForm() {
     const missing = FIELDS[section].find(([key, , , required]) => required && !record[key]);
     if (missing) return toast(`Fill in: ${missing[1]}`);
     if (record.url && !safeUrl(record.url)) return toast("Use a link that starts with https://");
+    if (section === "schedule" && record.end <= record.start) return toast("The end time must be after the start time. Check AM and PM.");
     if (record.date) record.date = fb.Timestamp.fromDate(new Date(record.date));
     record.updatedAt = fb.serverTimestamp();
 
@@ -368,6 +419,7 @@ function itemForm() {
       else await fb.addDoc(fb.collection(fb.db, section), record);
       toast(id ? "Changes saved" : "Item added");
       if (section === "slides") lastBox = record.subject;
+      if (section === "schedule") lastSlot = { group: record.group, day: record.day };
       if (adminSection === section && editingId === id) {
         editingId = null;
         renderAdmin();
@@ -392,12 +444,15 @@ function renderAdminList() {
   const section = adminSection;
   const items = data[section].filter((i) => matches(section, i));
   if (section === "exams") items.sort((a, b) => toDate(a.date) - toDate(b.date));
+  else if (section === "schedule") items.sort(lectureOrder);
   else items.sort((a, b) => String(a.subject).localeCompare(String(b.subject)));
 
   if (!items.length) return box.replaceChildren(el("p", { className: "empty" }, query ? "No items match your search." : "Nothing here yet. Add the first item above."));
 
   box.replaceChildren(el("ul", { className: "list" }, items.map((item) => {
-    const name = item.title || item.body || item.room || "";
+    const name = section === "schedule"
+      ? `${item.group}, ${DAYS[item.day]}, ${span(item)}`
+      : item.title || item.body || item.room || "";
     return el("li", {},
       el("div", { className: "info" },
         el("h3", { dir: "auto" }, item.subject),
@@ -432,6 +487,12 @@ function loadDemo() {
       { id: "1", subject: "Calculus", title: "Limits", tag: "Week 3", url: "https://example.com/limits.pdf" },
       { id: "2", subject: "Calculus", title: "Derivatives", tag: "Week 4", url: "https://example.com/derivatives.pdf" },
       { id: "3", subject: "Logic Design", title: "Logic gates", tag: "Week 2", url: "https://example.com/gates.pdf" },
+    ],
+    schedule: [
+      { id: "1", group: "A1", day: "0", subject: "Calculus", start: "08:00", end: "10:30", room: "Hall B2" },
+      { id: "2", group: "A1", day: "0", subject: "Physics", start: "10:30", end: "12:30", room: "Hall 4" },
+      { id: "3", group: "A1", day: "1", subject: "Logic Design", start: "08:30", end: "10:30", title: "Lab" },
+      { id: "4", group: "A2", day: "0", subject: "Biology", start: "08:00", end: "10:00", room: "Hall 1" },
     ],
     notes: [
       { id: "1", subject: "Calculus", title: "التكامل بالتجزئة", kind: "formula", tag: "المحاضرة 5", body: "∫ u dv = uv − ∫ v du" },
@@ -475,6 +536,10 @@ async function connect() {
 function setTab(path) {
   const [name, box] = path.split("/");
   folder = name === "slides" ? box || null : null;
+  if (name === "schedule" && box) {
+    group = box === "a2" ? "A2" : "A1";
+    try { localStorage.setItem("group", group); } catch {}
+  }
   tab = [...SECTIONS, "admin"].includes(name) ? name : "slides";
   render();
   window.scrollTo(0, 0);
