@@ -519,7 +519,7 @@ async function connect() {
 
   SECTIONS.forEach((section) => fb.onSnapshot(fb.collection(db, section), { includeMetadataChanges: true }, (snap) => {
     // Ignore an empty first answer from the local cache: the server has not replied yet.
-    if (snap.metadata.fromCache && snap.empty && !loaded.has(section)) return;
+    if (snap.metadata.fromCache && snap.empty && !loaded.has(section) && navigator.onLine) return;
     data[section] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     loaded.add(section);
     render();
@@ -544,6 +544,13 @@ function setTab(path) {
   render();
   window.scrollTo(0, 0);
 }
+
+// Offline support.
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(console.error);
+const showConnection = () => ($("#offline").hidden = navigator.onLine);
+addEventListener("online", showConnection);
+addEventListener("offline", showConnection);
+showConnection();
 
 document.title = CLASS_NAME;
 $("#className").textContent = CLASS_NAME;
